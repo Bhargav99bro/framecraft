@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Framecraft · Creative studio</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><a class="brand" href="/" aria-label="Framecraft home"><span aria-hidden="true">◒</span> Framecraft</a><span id="mode">Connecting…</span><button id="new" type="button" disabled>New chat</button></header>
+<main>
+<section id="intro">
+  <div class="eyebrow">CREATIVE STUDIO / 01</div>
+  <h1>Start with<br>a picture <em>in mind.</em></h1>
+  <p>Describe the image you want. The creative agent takes it from brief to first frame.</p>
+  <div class="examples" aria-label="Example briefs">
+    <button type="button" data-prompt="Create one editorial product photo of a blue ceramic mug on terracotta, side-lit by the afternoon sun. No text.">Product photo</button>
+    <button type="button" data-prompt="Create one travel-poster illustration of Varkala’s red cliffs above the Arabian Sea, using flat shapes and no lettering.">Travel poster</button>
+    <button type="button" data-prompt="Create one square album cover: an empty train carriage at dusk, teal seats, warm light, no text.">Album cover</button>
+  </div>
+</section>
+<section id="thread" aria-label="Conversation"></section>
+</main>
+<footer>
+  <form id="composer">
+    <label for="prompt">Creative brief</label>
+    <div class="compose"><textarea id="prompt" rows="2" maxlength="1500" placeholder="A blue ceramic mug in late-afternoon light…"></textarea><button id="send" type="submit" disabled>Generate <span aria-hidden="true">↑</span></button></div>
+    <p id="notice" role="status"></p>
+  </form>
+</footer>
+</body>
+</html>

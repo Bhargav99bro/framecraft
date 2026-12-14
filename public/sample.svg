@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 540" role="img" aria-labelledby="title">
+<title id="title">Sample: red cliffs overlooking the sea at sunset</title>
+<rect width="900" height="540" fill="#edc39a"/>
+<circle cx="655" cy="195" r="87" fill="#fce4ae"/>
+<path d="M0 300 Q360 286 900 315V540H0Z" fill="#286164"/>
+<path d="M0 340Q290 303 900 356M205 412Q520 374 900 419M430 466q225-23 470 6" fill="none" stroke="#a4c2a2" stroke-width="5" opacity=".8"/>
+<path d="M0 240L110 253 156 291 315 303 329 335 274 359 257 412 173 420 164 467 70 489 0 515Z" fill="#a7553f"/>
+<path d="M0 240 110 253 156 291 315 303 329 335 269 324 139 317 85 283 0 273Z" fill="#493f2f"/>
+<path d="M32 316l81 16 61 37m-153 31 86-4 37 22" fill="none" stroke="#dd8a59" stroke-width="7"/>
+<text x="865" y="505" text-anchor="end" font-size="14" font-family="system-ui" fill="#fce4ae" letter-spacing="4">FRAMECRAFT / SAMPLE</text>
+</svg>
