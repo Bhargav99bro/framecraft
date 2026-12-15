@@ -9,7 +9,7 @@ An image-first creative chat for the GoStudio.ai Product Engineering internship.
 - Answer clarifications and approvals inline. Refine a completed image with a follow-up.
 - Recover after a tab refresh while the server runs. Rehearse for free with labeled sample artwork.
 
-**Verification status:** Local workflows and offline SDK tests pass. A funded image and refinement still need live verification.
+**Live fal generation remains unverified.** The test account exhausted its balance, and fal returned HTTP 403 on read-only Agent requests. Neither image generation nor a follow-up edit has been verified live. The local sample uses a fixed illustration. All 17 automated tests and the Chrome sample walkthrough passed without a paid generation.
 
 ## V2 — Next priorities
 

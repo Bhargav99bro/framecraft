@@ -8,7 +8,7 @@ Reviewed on 15 December 2026 against the [GoStudio.ai Product Engineering assign
 | --- | --- | --- |
 | JavaScript or TypeScript and fal Agent SDK alpha | Implemented | Node.js and native browser JavaScript. The [SDK quickstart](https://fal.ai/docs/documentation/agent/sdk/quickstart) matches the pinned @fal-ai/client 1.11.0-alpha.4. |
 | A prompt produces an image or video through the agent | **Live acceptance pending** | The app submits briefs, polls, collects input and renders media. Verify one funded image, open its original and request a single refinement. Check both results before claiming success. |
-| Git repository link accessible without an access request | **Publication pending** | Local main branch prepared. Publish after authorization and check the link signed out. Include the URL in the submission. |
+| Git repository link accessible without an access request | [Public repository](https://github.com/Bhargav99bro/framecraft) | Include the main repository URL and the one-page PDF in the submission. |
 | README setup, environment and run instructions | Included | Node and npm requirements, npm ci, DEMO_MODE, FAL_KEY, PORT, start, build, preview and test commands. |
 | V1 and prioritized V2 with user benefit | Included | Both appear at the start of README.md and in the write-up. |
 | One-page product write-up | Verified | Framecraft-Product-Writeup.pdf renders as one page. It covers the creator's problem, choices, reasons, deferred features and lessons from handling incomplete results. |
@@ -25,7 +25,7 @@ Reviewed on 15 December 2026 against the [GoStudio.ai Product Engineering assign
 
 ## Live preflight
 
-An AGENT-preset key was registered through the official Python SDK. Read-only Agent requests reached fal but received HTTP 403 due to an account lock. Agent access and generation remain unverified. Recheck a read-only endpoint after the lock clears, then obtain permission for paid testing.
+An AGENT-preset key was registered through the official Python SDK. Read-only Agent requests reached fal but received HTTP 403 because the test account exhausted its balance and was locked. Agent access and generation remain unverified. Recheck a read-only endpoint after the lock clears, then obtain permission for paid testing.
 
 ## Release safety
 
