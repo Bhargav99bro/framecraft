@@ -8,24 +8,26 @@
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<header><a class="brand" href="/" aria-label="Framecraft home"><span aria-hidden="true">◒</span> Framecraft</a><span id="mode">Connecting…</span><button id="new" type="button" disabled>New chat</button></header>
+<header><a class="brand" href="/" aria-label="Framecraft home"><span aria-hidden="true">◩</span> Framecraft</a><span id="mode">Connecting…</span><button id="new" type="button" disabled>＋ New chat</button></header>
 <main>
 <section id="intro">
-  <div class="eyebrow">CREATIVE STUDIO / 01</div>
+  <div class="brief"><div class="eyebrow">IMAGE STUDIO &nbsp; / &nbsp; 01</div>
   <h1>Start with<br>a picture <em>in mind.</em></h1>
-  <p>Describe the image you want. The creative agent takes it from brief to first frame.</p>
+  <p>Describe a scene, then refine the light, colour or composition in the same conversation.</p>
   <div class="examples" aria-label="Example briefs">
     <button type="button" data-prompt="Create one editorial product photo of a blue ceramic mug on terracotta, side-lit by the afternoon sun. No text.">Product photo</button>
     <button type="button" data-prompt="Create one travel-poster illustration of Varkala’s red cliffs above the Arabian Sea, using flat shapes and no lettering.">Travel poster</button>
     <button type="button" data-prompt="Create one square album cover: an empty train carriage at dusk, teal seats, warm light, no text.">Album cover</button>
-  </div>
+    <button type="button" data-prompt="Surprise me">Surprise me</button>
+  </div></div>
+  <div class="print"><img src="/sample.svg" alt="Illustrated cliffs by the Arabian Sea at sunset"><div>Varkala, Kerala <span>Sample artwork</span></div></div>
 </section>
-<section id="thread" aria-label="Conversation"></section>
+<section id="thread" aria-label="Conversation" aria-live="polite"></section>
 </main>
 <footer>
   <form id="composer">
-    <label for="prompt">Creative brief</label>
-    <div class="compose"><textarea id="prompt" rows="2" maxlength="1500" placeholder="A blue ceramic mug in late-afternoon light…"></textarea><button id="send" type="submit" disabled>Generate <span aria-hidden="true">↑</span></button></div>
+    <label for="prompt">Creative brief</label><span id="hint"></span>
+    <div class="compose"><textarea id="prompt" rows="3" required maxlength="1500" placeholder="A blue ceramic mug in late-afternoon light…"></textarea><button id="send" type="submit" disabled>Generate <span aria-hidden="true">↑</span></button></div>
     <p id="notice" role="status"></p>
   </form>
 </footer>

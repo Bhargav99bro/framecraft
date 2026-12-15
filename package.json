@@ -3,7 +3,25 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.22.0" },
-  "scripts": { "start": "node --env-file-if-exists=.env server.mjs", "test": "node --test" },
-  "dependencies": { "@fal-ai/client": "1.11.0-alpha.4" }
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "test": "node --test",
+    "lint": "biome lint public/app.js server.mjs agent.mjs test scripts",
+    "typecheck": "tsc --allowJs --checkJs --noEmit --skipLibCheck --target es2023 --module nodenext agent.mjs server.mjs public/app.js",
+    "build": "npm run typecheck && node scripts/build.mjs",
+    "preview": "node --env-file-if-exists=.env dist/server.mjs",
+    "test:browser": "node scripts/browser.mjs"
+  },
+  "dependencies": {
+    "@fal-ai/client": "1.11.0-alpha.4"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.8",
+    "@types/node": "^22.20.8",
+    "playwright-core": "^1.57.0",
+    "typescript": "^5.9.3"
+  }
 }

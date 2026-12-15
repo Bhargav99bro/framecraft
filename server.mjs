@@ -1,115 +1,353 @@
-import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
-import {pathToFileURL} from 'node:url';
-import {createProvider, snapshot, terminal} from './agent.mjs';
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import { createProvider, snapshot, terminal } from "./agent.mjs";
 
 const assets = new Map([
-  ['/',['index.html','text/html']], ['/app.js',['app.js','text/javascript']],
-  ['/style.css',['style.css','text/css']], ['/sample.svg',['sample.svg','image/svg+xml']]
+	["/", ["index.html", "text/html"]],
+	["/app.js", ["app.js", "text/javascript"]],
+	["/style.css", ["style.css", "text/css"]],
+	["/sample.svg", ["sample.svg", "image/svg+xml"]],
 ]);
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-const error = (status,message)=>Object.assign(new Error(message),{httpStatus:status});
+const error = (status, message) =>
+	Object.assign(new Error(message), { httpStatus: status });
 async function jsonBody(req) {
-  if (req.headers['content-type']?.split(';')[0] !== 'application/json')
-    throw error(415,'Expected JSON.');
-  let data = '';
-  for await (const chunk of req) {
-    data += chunk;
-    if (Buffer.byteLength(data)>16_384) throw error(413,'That request is too long.');
-  }
-  try { const parsed=JSON.parse(data); if (!parsed || typeof parsed!=='object'||Array.isArray(parsed)) throw 0; return parsed; }
-  catch { throw error(400,'Invalid request.'); }
+	if (req.headers["content-type"]?.split(";")[0] !== "application/json")
+		throw error(415, "Expected JSON.");
+	req.setEncoding("utf8");
+	let data = "";
+	for await (const chunk of req) {
+		data += chunk;
+		if (Buffer.byteLength(data) > 131_072)
+			throw error(413, "That request is too long.");
+	}
+	try {
+		const parsed = JSON.parse(data);
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw 0;
+		return parsed;
+	} catch {
+		throw error(400, "Invalid request.");
+	}
 }
-export function app({demo=false, key, provider=createProvider({demo,key})}={}) {
-  // Single-user review build, bound to loopback by the CLI. No public deployment.
-  const owned = new Set();
-  const requests = new Map();
-  let active;
-  let creating = false;
-  const present = r => {
-    const data = snapshot(r);
-    if (demo) for (const item of data.media) item.url='/sample.svg';
-    return data;
-  };
-  return createServer(async (req,res)=>{
-    const json = (status,body) => {
-      res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
-      res.end(JSON.stringify(body));
-    };
-    res.setHeader('X-Content-Type-Options','nosniff');
-    res.setHeader('Referrer-Policy','no-referrer');
-    res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' https:; media-src https:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
-    try {
-      if (!/^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(req.headers.host??''))
-        throw error(403,'Use the local address printed by the server.');
-      const {pathname} = new URL(req.url,'http://localhost');
-      const asset = assets.get(pathname);
-      if (req.method==='GET' && asset) {
-        const [file,type]=asset;
-        const bytes=await readFile(new URL('./public/'+file,import.meta.url));
-        res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'}); return res.end(bytes);
-      }
-      if (req.headers['sec-fetch-site']==='cross-site' || (req.headers.origin && req.headers.origin !== 'http://'+req.headers.host))
-        throw error(403,'Open requests from this app only.');
-      if (req.method==='GET' && pathname==='/api/config') return json(200,{demo});
-      if (req.method==='POST' && pathname==='/api/runs') {
-        const {prompt,previous=null,cmd}=await jsonBody(req);
-        if (typeof prompt!=='string'||!prompt.trim()||prompt.length>1500||typeof cmd!=='string'||!uuid.test(cmd))
-          throw error(400,'Enter a creative brief of 1–1,500 characters.');
-        const existing=requests.get(cmd);
-        if (existing) {
-          if (existing.prompt!==prompt||existing.previous!==previous) throw error(409,'This retry changed the original request.');
-          return json(200,present(await provider.get(existing.id)));
-        }
-        if (previous!==null && !owned.has(previous)) throw error(404,'Earlier run not found. Start a new chat.');
-        if (creating) throw error(409,'Another request is being sent.');
-        creating=true;
-        try {
-          if (active && !terminal.has((await provider.get(active)).status))
-            throw error(409,'Finish the current run before starting another.');
-          const r = await provider.create(prompt.trim(),previous,cmd);
-          owned.add(r.id); active=r.id;
-          requests.set(cmd,{id:r.id,prompt,previous});
-          return json(201,present(r));
-        } finally { creating=false; }
-      }
-      const match=/^\/api\/runs\/([A-Za-z0-9_-]{1,160})(\/answer)?$/.exec(pathname);
-      if (match && owned.has(match[1])) {
-        const [,id,answer]=match;
-        if (req.method==='GET'&&!answer) return json(200,present(await provider.get(id)));
-        if (req.method==='POST'&&answer) {
-          const {cmd,input_request_id,answer}=await jsonBody(req);
-          if(typeof cmd!=='string'||!uuid.test(cmd)||typeof input_request_id!=='string'||
-            !['answers','approval'].includes(answer?.kind)) throw error(400,'That answer is not valid.');
-          return json(200,present(await provider.answer(id,{input_request_id,answer},cmd)));
-        }
-      }
-      return json(404,{error:'Run or page not found. If the server restarted, start a new chat.'});
-    } catch (e) {
-      const upstream = e.status ?? e.statusCode;
-      if (e.httpStatus) return json(e.httpStatus,{error:e.message});
-      const reason = {
-        401:'The fal key was rejected. Verify it in your local .env.',
-        402:'fal did not accept billing for this run. Check your credits.',
-        403:'fal denied access. Check that your key has the AGENT preset.',
-        404:'This response is no longer available.',
-        409:'The run changed. Refresh its status before sending another answer.',
-        422:'fal rejected that request. Check the prompt or current question.',
-        429:'fal is rate-limiting requests. Wait a moment and retry.'
-      }[upstream];
-      return json(reason?upstream:502,{error:reason??'Could not reach fal or confirm the result. Retry the same request.'});
-    }
-  });
+
+function validAnswer(p, a) {
+	if (!p || !a) return false;
+	if (p.kind === "approval")
+		return (
+			a.kind === "approval" &&
+			["approve", "reject"].includes(a.decision) &&
+			p.accepted_answers.includes(a.decision)
+		);
+	if (
+		p.kind !== "clarification" ||
+		a.kind !== "answers" ||
+		!Array.isArray(a.answers) ||
+		a.answers.length !== p.questions.length ||
+		!a.answers.length ||
+		a.answers.length > 20
+	)
+		return false;
+	return p.questions.every((q) => {
+		const entry = a.answers.find((v) => v?.question_id === q.id);
+		if (!entry) return false;
+		const { selected_option_ids: ids = [], text = "" } = entry;
+		return (
+			Array.isArray(ids) &&
+			ids.length <= (q.multiple ? 20 : 1) &&
+			new Set(ids).size === ids.length &&
+			ids.every((id) => q.options.some((o) => o.id === id)) &&
+			typeof text === "string" &&
+			text.length <= 2000 &&
+			(q.allow_text || entry.text === undefined) &&
+			!!(ids.length || text.trim())
+		);
+	});
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const demo=process.env.DEMO_MODE==='1';
-  const port=Number(process.env.PORT??4173);
-  if (!demo && !process.env.FAL_KEY) {
-    console.error('Missing FAL_KEY. Copy .env.example to .env for demo mode, or configure an AGENT-preset key for live mode.');
-    process.exitCode=1;
-  } else {
-    app({demo,key:process.env.FAL_KEY}).listen(port,'127.0.0.1',()=>{
-      console.log('Framecraft at http://127.0.0.1:'+port+' ('+(demo?'sample demo':'live fal Agent')+')');
-    });
-  }
+/** @param {{demo?:boolean,key?:string,provider?:any}} options */
+export function app(options = {}) {
+	const {
+		demo = false,
+		key,
+		provider = createProvider({ demo, key }),
+	} = options;
+	// Index all answer commands for replay and only the unresolved one per run.
+	const answerCommands = new Map();
+	const answers = new Map();
+	const createCommands = new Map();
+	const snapshots = new Map();
+	const starts = [];
+
+	// Single-user review build, bound to loopback by the CLI. No public deployment.
+	const owned = new Set();
+	const requests = new Map();
+	let active;
+	let creating = false;
+	const present = (r) => {
+		const data = snapshot(r);
+		if (demo) for (const item of data.media) item.url = "/sample.svg";
+		snapshots.set(r.id, data);
+		return data;
+	};
+
+	// A read started before an answer must never replace the newer snapshot.
+	async function retrieve(id) {
+		const before = snapshots.get(id);
+		const saved = answers.get(id);
+		if (saved?.flight) return saved.flight;
+		const response = await provider.get(id);
+		const current = snapshots.get(id);
+		if (before !== current || answers.get(id)?.flight) return current;
+		const data = present(response);
+		if (
+			saved &&
+			!data.stalled &&
+			!data.pending.some((p) => p.id === saved.body.input_request_id)
+		) {
+			saved.done = true;
+			answers.delete(id);
+		}
+		return data;
+	}
+	async function send(id, body) {
+		const { cmd, input_request_id, answer } = body;
+		const signature = JSON.stringify(body);
+		let record = answerCommands.get(cmd);
+		if (
+			createCommands.has(cmd) ||
+			(record && (record.id !== id || record.signature !== signature))
+		)
+			throw error(409, "This command belongs to a different request.");
+		if (record?.done) return snapshots.get(id);
+		if (record?.flight) return record.flight;
+		if (record?.rejected) throw error(409, "Refresh the run before answering.");
+		const pending = snapshots
+			.get(id)
+			?.pending.find((p) => p.id === input_request_id);
+		if (!record) {
+			if (answers.has(id))
+				throw error(409, "An answer is awaiting confirmation.");
+			if (active !== id || !pending || terminal.has(snapshots.get(id).status))
+				throw error(409, "Refresh the question before answering.");
+			if (!validAnswer(pending, answer))
+				throw error(400, "Check your selections and answer each question.");
+			record = { id, signature, body };
+			answerCommands.set(cmd, record);
+			answers.set(id, record);
+		}
+		// Reserve before awaiting fal. Concurrent identical posts share this promise.
+		record.flight = Promise.resolve()
+			.then(() => provider.answer(id, { input_request_id, answer }, cmd))
+			.then((response) => {
+				const data = present(response);
+				if (!data.stalled) {
+					record.done = true;
+					answers.delete(id);
+				}
+				return data;
+			})
+			.catch((err) => {
+				if ([400, 404, 409, 422].includes(err.status ?? err.statusCode)) {
+					record.rejected = true;
+					answers.delete(id);
+				}
+				throw err;
+			})
+			.finally(() => {
+				record.flight = null;
+			});
+		return record.flight;
+	}
+	return createServer(async (req, res) => {
+		const json = (status, body) => {
+			res.writeHead(status, {
+				"Content-Type": "application/json",
+				"Cache-Control": "no-store",
+			});
+			res.end(JSON.stringify(body));
+		};
+		res.setHeader("X-Content-Type-Options", "nosniff");
+		res.setHeader("Referrer-Policy", "no-referrer");
+		res.setHeader(
+			"Content-Security-Policy",
+			"default-src 'self'; img-src 'self' https:; media-src https:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+		);
+		try {
+			if (
+				!/^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(
+					req.headers.host ?? "",
+				)
+			)
+				throw error(403, "Use the local address printed by the server.");
+			const { pathname } = new URL(req.url, "http://localhost");
+			const asset = assets.get(pathname);
+			if (req.method === "GET" && asset) {
+				const [file, type] = asset;
+				const bytes = await readFile(
+					new URL(`./public/${file}`, import.meta.url),
+				);
+				res.writeHead(200, {
+					"Content-Type": type,
+					"Cache-Control": "no-store",
+				});
+				return res.end(bytes);
+			}
+			if (
+				req.headers["sec-fetch-site"] === "cross-site" ||
+				(req.headers.origin &&
+					req.headers.origin !== `http://${req.headers.host}`)
+			)
+				throw error(403, "Open requests from this app only.");
+			if (req.method === "GET" && pathname === "/api/config") {
+				const current = active && snapshots.get(active);
+				const resume =
+					current && !terminal.has(current.status)
+						? [...requests.entries()].find(([, v]) => v.id === active)
+						: null;
+				return json(200, {
+					demo,
+					resume: resume
+						? {
+								cmd: resume[0],
+								prompt: resume[1].prompt,
+								run: current,
+								answerRetry: answers.get(active)?.body,
+							}
+						: null,
+				});
+			}
+			if (req.method === "POST" && pathname === "/api/runs") {
+				const { prompt, previous = null, cmd } = await jsonBody(req);
+				if (
+					typeof prompt !== "string" ||
+					!prompt.trim() ||
+					prompt.length > 1500 ||
+					typeof cmd !== "string" ||
+					!uuid.test(cmd)
+				)
+					throw error(400, "Enter a creative brief of 1–1,500 characters.");
+				const prior = createCommands.get(cmd);
+				if (
+					answerCommands.has(cmd) ||
+					(prior && (prior.prompt !== prompt || prior.previous !== previous))
+				)
+					throw error(409, "This retry changed the original request.");
+				const existing = requests.get(cmd);
+				if (existing) return json(200, await retrieve(existing.id));
+				if (previous !== null && !owned.has(previous))
+					throw error(404, "Earlier run not found. Start a new chat.");
+				if (creating) throw error(409, "Another request is being sent.");
+				creating = true;
+				try {
+					if (
+						active &&
+						!terminal.has(snapshots.get(active)?.status) &&
+						!terminal.has((await retrieve(active)).status)
+					)
+						throw error(409, "Finish the current run before starting another.");
+					if (previous && snapshots.get(previous)?.status !== "completed")
+						throw error(409, "Choose a completed image to refine.");
+					while (starts.length && starts[0] < Date.now() - 60000)
+						starts.shift();
+					if (starts.length >= 10)
+						throw error(429, "Too many new briefs. Wait a minute and retry.");
+					starts.push(Date.now());
+					createCommands.set(cmd, { prompt, previous });
+					const artifact = snapshots
+						.get(previous)
+						?.media.find((m) => m.mime.startsWith("image/"))?.artifactId;
+					const r = await provider.create(
+						prompt.trim(),
+						previous,
+						cmd,
+						artifact,
+					);
+					owned.add(r.id);
+					active = r.id;
+					requests.set(cmd, { id: r.id, prompt, previous });
+					return json(201, present(r));
+				} finally {
+					creating = false;
+				}
+			}
+			const match = /^\/api\/runs\/([A-Za-z0-9_-]{1,160})(\/answer)?$/.exec(
+				pathname,
+			);
+			if (match && owned.has(match[1])) {
+				const [, id, answer] = match;
+				if (req.method === "GET" && !answer)
+					return json(200, await retrieve(id));
+				if (req.method === "POST" && answer) {
+					const { cmd, input_request_id, answer } = await jsonBody(req);
+					if (
+						typeof cmd !== "string" ||
+						!uuid.test(cmd) ||
+						typeof input_request_id !== "string" ||
+						!["answers", "approval"].includes(answer?.kind)
+					)
+						throw error(400, "That answer is not valid.");
+					return json(200, await send(id, { cmd, input_request_id, answer }));
+				}
+			}
+			return json(404, {
+				error:
+					"Run or page not found. If the server restarted, start a new chat.",
+			});
+		} catch (e) {
+			const upstream = e.status ?? e.statusCode;
+			if (upstream === 404 && active && req.url.includes(`/${active}`))
+				active = undefined;
+			if (
+				["AbortError", "TimeoutError"].includes(e.name) ||
+				["AbortError", "TimeoutError"].includes(e.cause?.name) ||
+				[408, 504].includes(upstream)
+			)
+				return json(504, {
+					error: "fal timed out. Retry the same request to check its state.",
+				});
+			if (e.httpStatus) return json(e.httpStatus, { error: e.message });
+			const reason = {
+				400: "fal rejected this input. Check your brief or answer.",
+				401: "The fal key was rejected. Verify it in your local .env.",
+				402: "fal did not accept billing for this run. Check your credits.",
+				403: /account is locked/i.test(
+					e.cause?.body?.error?.message ?? e.message,
+				)
+					? "Your fal account is locked. Check the account status and balance in the fal dashboard."
+					: "fal denied access. Check the AGENT key preset and account permissions.",
+				404: "This response is no longer available.",
+				409: "The run changed. Refresh its status before sending another answer.",
+				422: "fal rejected that request. Check the prompt or current question.",
+				429: "fal is rate-limiting requests. Wait a moment and retry.",
+			}[upstream];
+			return json(reason ? upstream : 502, {
+				error:
+					reason ??
+					"Could not reach fal or confirm the result. Retry the same request.",
+			});
+		}
+	});
+}
+if (
+	process.argv[1] &&
+	import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+	const demo = process.env.DEMO_MODE === "1";
+	const port = Number(process.env.PORT ?? 4173);
+	if (!demo && !process.env.FAL_KEY) {
+		console.error(
+			"Missing FAL_KEY. Copy .env.example to .env for demo mode, or configure an AGENT-preset key for live mode.",
+		);
+		process.exitCode = 1;
+	} else {
+		app({ demo, key: process.env.FAL_KEY }).listen(port, "127.0.0.1", () => {
+			console.log(
+				"Framecraft at http://127.0.0.1:" +
+					port +
+					" (" +
+					(demo ? "sample demo" : "live fal Agent") +
+					")",
+			);
+		});
+	}
 }
