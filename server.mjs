@@ -84,20 +84,36 @@ function reviewerGate(reviewer) {
 	return {
 		host: origin.host,
 		origin: origin.origin,
-		allowed(header) {
-			if (
-				typeof header !== "string" ||
-				!/^Basic [A-Za-z0-9+/=]{1,1024}$/i.test(header)
-			)
-				return false;
-			return timingSafeEqual(
-				digest(Buffer.from(header.slice(6), "base64")),
-				expected,
+		verify(username, password) {
+			return (
+				/^[A-Za-z0-9_.-]{1,48}$/.test(username) &&
+				typeof password === "string" &&
+				password.length <= 256 &&
+				timingSafeEqual(
+					digest(Buffer.from(username + ":" + password)),
+					expected,
+				)
 			);
 		},
 	};
 }
 
+const authorizedReviewer = Symbol("authorizedReviewer");
+async function loginBody(req) {
+	if (
+		req.headers["content-type"]?.split(";")[0] !==
+		"application/x-www-form-urlencoded"
+	)
+		throw error(415, "Expected a sign-in form.");
+	let body = "";
+	req.setEncoding("utf8");
+	for await (const part of req) {
+		body += part;
+		if (Buffer.byteLength(body) > 4096)
+			throw error(413, "Sign-in form is too long.");
+	}
+	return new URLSearchParams(body);
+}
 /** @param {{demo?:boolean,key?:string,provider?:any,reviewer?:{origin:string,user?:string,password?:string},maxRuns?:number,reviewerKeySessions?:boolean}} options */
 export function app(options = {}) {
 	const {
@@ -116,6 +132,21 @@ export function app(options = {}) {
 	const starts = [];
 	const gate = reviewerGate(reviewer);
 	const keySettings = !!gate && reviewerKeySessions;
+	const loginSessions = new Map();
+	const loginCookie = "__Host-framecraft-login";
+	const loginSeconds = 14400;
+	const loginAttempts = [];
+	const findLogin = (req) =>
+		req.headers.cookie?.match(
+			/(?:^|;\s*)__Host-framecraft-login=([a-f0-9]{64})(?:;|$)/,
+		)?.[1];
+	const cookieValue = (name, value, maxAge) =>
+		name +
+		"=" +
+		value +
+		"; Path=/; Max-Age=" +
+		maxAge +
+		"; Secure; HttpOnly; SameSite=Strict";
 	const sessionCookie = "__Host-framecraft-review";
 	const sessionSeconds = 3600;
 	const reviewSessions = new Map();
@@ -149,6 +180,7 @@ export function app(options = {}) {
 		});
 		const session = {
 			child,
+			auth: req[authorizedReviewer],
 			live: !!sessionKey,
 			expires: now + sessionSeconds * 1000,
 		};
@@ -269,17 +301,101 @@ export function app(options = {}) {
 			"default-src 'self'; img-src 'self' https:; media-src https:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 		);
 		try {
+			const { pathname, searchParams } = new URL(req.url, "http://localhost");
 			if (gate) {
 				if (req.headers.host !== gate.host)
 					throw error(403, "Open the configured reviewer URL.");
 				res.setHeader("X-Robots-Tag", "noindex, nofollow");
-				if (!gate.allowed(req.headers.authorization)) {
-					res.setHeader(
-						"WWW-Authenticate",
-						'Basic realm="Framecraft reviewer", charset="UTF-8"',
+				const redirect = (target, status = 303) => {
+					res.writeHead(status, {
+						Location: target,
+						"Cache-Control": "no-store",
+					});
+					return res.end();
+				};
+				const login = findLogin(req);
+				const verified =
+					req[authorizedReviewer] ??
+					(login && (loginSessions.get(login) ?? 0) > Date.now()
+						? login
+						: null);
+				if (req.method === "GET" && pathname === "/login") {
+					if (verified) return redirect("/", 302);
+					const reason = searchParams.get("error");
+					const explanation =
+						reason === "invalid"
+							? '<p class="login-error" role="alert">That ID or password did not match. Check the details and try again.</p>'
+							: reason === "wait"
+								? '<p class="login-error" role="alert">Too many attempts. Wait one minute and try again.</p>'
+								: "";
+					const html = await readFile(
+						new URL("./public/login.html", import.meta.url),
+						"utf8",
 					);
-					return json(401, { error: "Reviewer sign-in is required." });
+					res.writeHead(200, {
+						"Content-Type": "text/html; charset=utf-8",
+						"Cache-Control": "no-store",
+					});
+					return res.end(html.replace("<!-- SIGN_IN_MESSAGE -->", explanation));
 				}
+				if (req.method === "POST" && pathname === "/login") {
+					if (req.headers.origin !== gate.origin)
+						throw error(403, "Sign in from this page only.");
+					const now = Date.now();
+					while (loginAttempts.length && loginAttempts[0] < now - 60000)
+						loginAttempts.shift();
+					if (loginAttempts.length >= 24) return redirect("/login?error=wait");
+					const fields = await loginBody(req);
+					if (
+						!gate.verify(
+							fields.get("username") ?? "",
+							fields.get("password") ?? "",
+						)
+					) {
+						loginAttempts.push(now);
+						return redirect("/login?error=invalid");
+					}
+					if (loginSessions.size >= 128)
+						throw error(429, "Too many active sign-ins. Try again later.");
+					if (login) {
+						loginSessions.delete(login);
+						for (const [token, entry] of reviewSessions)
+							if (entry.auth === login) reviewSessions.delete(token);
+					}
+					const token = randomBytes(32).toString("hex");
+					loginSessions.set(token, now + loginSeconds * 1000);
+					setTimeout(
+						() => loginSessions.delete(token),
+						loginSeconds * 1000,
+					).unref();
+					res.setHeader("Set-Cookie", [
+						cookieValue(loginCookie, token, loginSeconds),
+						cookieValue(sessionCookie, "", 0),
+					]);
+					return redirect("/");
+				}
+				if (req.method === "POST" && pathname === "/logout") {
+					if (req.headers.origin !== gate.origin)
+						throw error(403, "Sign out from this page only.");
+					if (verified) {
+						loginSessions.delete(verified);
+						for (const [token, entry] of reviewSessions)
+							if (entry.auth === verified) reviewSessions.delete(token);
+					}
+					res.setHeader("Set-Cookie", [
+						cookieValue(loginCookie, "", 0),
+						cookieValue(sessionCookie, "", 0),
+					]);
+					return redirect("/login");
+				}
+				if (!verified && !(req.method === "GET" && pathname === "/style.css")) {
+					if (req.method === "GET" && !pathname.startsWith("/api/"))
+						return redirect("/login", 302);
+					return json(401, {
+						error: "Reviewer sign-in is required. Reload the page to sign in.",
+					});
+				}
+				if (verified) req[authorizedReviewer] = verified;
 			} else if (
 				!/^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(
 					req.headers.host ?? "",
@@ -287,7 +403,6 @@ export function app(options = {}) {
 			) {
 				throw error(403, "Use the local address printed by the server.");
 			}
-			const { pathname } = new URL(req.url, "http://localhost");
 			const asset = assets.get(pathname);
 			if (req.method === "GET" && asset) {
 				const [file, type] = asset;
@@ -314,7 +429,11 @@ export function app(options = {}) {
 			) {
 				const token = tokenFor(req);
 				let session = token ? reviewSessions.get(token) : null;
-				if (session && session.expires <= Date.now()) {
+				if (
+					session &&
+					(session.expires <= Date.now() ||
+						session.auth !== req[authorizedReviewer])
+				) {
 					reviewSessions.delete(token);
 					session = null;
 				}
@@ -368,6 +487,7 @@ export function app(options = {}) {
 						: null;
 				return json(200, {
 					demo,
+					reviewerLogin: !!gate,
 					resume: resume
 						? {
 								cmd: resume[0],

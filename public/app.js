@@ -402,6 +402,11 @@ $("composer").addEventListener("submit", (e) => {
 		thread.lastElementChild?.scrollIntoView({ block: "end" }),
 	);
 });
+$("sign-out").addEventListener("submit", () => {
+	try {
+		sessionStorage.removeItem(storageKey);
+	} catch {}
+});
 $("new").addEventListener("click", () => {
 	clearTimeout(timer);
 	prompt.value = "";
@@ -472,6 +477,7 @@ $("disconnect-key").addEventListener("click", () => changeKey("disconnect"));
 try {
 	const config = await api("config");
 	demo = config.demo;
+	$("sign-out").hidden = !config.reviewerLogin;
 	if (demo || location.protocol === "https:")
 		api("settings")
 			.then(showKeyStatus)

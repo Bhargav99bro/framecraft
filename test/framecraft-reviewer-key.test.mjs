@@ -8,7 +8,6 @@ import { app } from "../server.mjs";
 const origin = "https://review.example";
 const user = "reviewer";
 const password = "fixture-password-123456";
-const auth = "Basic " + Buffer.from(user + ":" + password).toString("base64");
 const fake = "fixture-fal-key-that-will-not-be-used";
 async function setup(t) {
 	const server = app({
@@ -17,9 +16,11 @@ async function setup(t) {
 	}).listen(0, "127.0.0.1");
 	t.after(() => server.close());
 	await once(server, "listening");
-	return (path, opts = {}) =>
+	let loginCookie;
+	const call = (path, opts = {}) =>
 		new Promise((resolve, reject) => {
-			const body = opts.body ? JSON.stringify(opts.body) : undefined;
+			const body =
+				opts.form ?? (opts.body ? JSON.stringify(opts.body) : undefined);
 			const req = request(
 				{
 					hostname: "127.0.0.1",
@@ -28,11 +29,17 @@ async function setup(t) {
 					method: body ? "POST" : "GET",
 					headers: {
 						Host: "review.example",
-						...(opts.noAuth ? {} : { Authorization: auth }),
-						...(opts.cookie ? { Cookie: opts.cookie } : {}),
+						...(opts.noAuth
+							? {}
+							: {
+									Cookie: [loginCookie, opts.cookie].filter(Boolean).join("; "),
+								}),
+
 						...(body
 							? {
-									"Content-Type": "application/json",
+									"Content-Type": opts.form
+										? "application/x-www-form-urlencoded"
+										: "application/json",
 									...(opts.noOrigin ? {} : { Origin: opts.origin ?? origin }),
 								}
 							: {}),
@@ -47,7 +54,7 @@ async function setup(t) {
 							status: res.statusCode,
 							headers: res.headers,
 							text,
-							data: JSON.parse(text),
+							data: text ? JSON.parse(text) : null,
 						}),
 					);
 				},
@@ -55,6 +62,13 @@ async function setup(t) {
 			req.on("error", reject);
 			req.end(body);
 		});
+	const signed = await call("/login", {
+		noAuth: true,
+		form: new URLSearchParams({ username: user, password }).toString(),
+	});
+	assert.equal(signed.status, 303);
+	loginCookie = signed.headers["set-cookie"][0].split(";")[0];
+	return call;
 }
 const cookie = (r) => r.headers["set-cookie"][0].split(";")[0];
 

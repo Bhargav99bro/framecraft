@@ -548,3 +548,17 @@ body:has(#intro:not([hidden])) footer {
 .key-controls button { padding: .5rem .7rem; }
 .api-settings .key-footnote { font-size: .83rem; }
 #key-status:empty { display: none; }
+[hidden] { display: none !important; }
+#sign-out { margin: 0; }
+.signin-page { min-height: 100vh; }
+.signin-layout { display: grid; place-items: center; min-height: 100dvh; width: 100%; max-width: none; padding: 1.5rem; }
+.signin-card { width: min(100%, 30rem); border: 1px solid currentColor; border-radius: 12px; padding: clamp(1.2rem, 5vw, 2.5rem); }
+.signin-brand { margin: 0 0 1.5rem; font-size: 1.35rem; font-weight: 750; }
+.signin-card h1 { margin: .45rem 0 .6rem; font-size: clamp(1.85rem, 5vw, 2.5rem); line-height: 1.06; letter-spacing: -.035em; }
+.signin-card p { line-height: 1.45; }
+.signin-form { display: grid; gap: .55rem; margin-block: 1.4rem; }
+.signin-form label { font-weight: 650; }
+.signin-form input { min-width: 0; width: 100%; margin-bottom: .45rem; padding: .65rem; border: 1px solid currentColor; border-radius: 6px; font: inherit; }
+.signin-form button { min-height: 2.7rem; font-weight: 650; }
+.login-error { font-weight: 650; }
+.signin-hint { font-size: .92rem; }

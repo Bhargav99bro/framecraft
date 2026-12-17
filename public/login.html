@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reviewer sign-in | Framecraft</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="signin-page">
+<main class="signin-layout">
+  <section class="signin-card" aria-labelledby="signin-title">
+    <p class="signin-brand">Framecraft</p>
+    <p class="eyebrow">REVIEWER ACCESS</p>
+    <h1 id="signin-title">Sign in to Framecraft</h1>
+    <p>Use the reviewer ID and password in the submission email. This is not your fal API key.</p>
+    <!-- SIGN_IN_MESSAGE -->
+    <form method="post" action="/login" class="signin-form">
+      <label for="reviewer-id">Reviewer ID</label>
+      <input id="reviewer-id" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="48" required>
+      <label for="reviewer-password">Password</label>
+      <input id="reviewer-password" name="password" type="password" autocomplete="current-password" maxlength="256" required>
+      <button type="submit">Sign in</button>
+    </form>
+    <p class="signin-hint">Once you sign in, you can try a sample or connect your own fal key in Settings.</p>
+  </section>
+</main>
+</body>
+</html>

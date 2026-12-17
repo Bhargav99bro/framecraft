@@ -8,7 +8,7 @@
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<header><a class="brand" href="/" aria-label="Framecraft home"><span aria-hidden="true">◩</span> Framecraft</a><span id="mode">Connecting…</span><button id="new" type="button" disabled>＋ New chat</button></header>
+<header><a class="brand" href="/" aria-label="Framecraft home"><span aria-hidden="true">◩</span> Framecraft</a><span id="mode">Connecting…</span><button id="new" type="button" disabled>＋ New chat</button><form id="sign-out" method="post" action="/logout" hidden><button type="submit">Sign out</button></form></header>
 <main>
 <details id="api-settings" class="api-settings" hidden>
   <summary>Settings: use your fal API key <span id="key-badge">Sample mode</span></summary>

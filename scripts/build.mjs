@@ -5,6 +5,7 @@ for (const file of [
 	"agent.mjs",
 	"public/app.js",
 	"public/index.html",
+	"public/login.html",
 	"public/style.css",
 	"public/sample.svg",
 ]) {
