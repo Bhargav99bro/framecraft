@@ -416,9 +416,66 @@ for (const b of document.querySelectorAll("[data-prompt]"))
 		prompt.value = b.getAttribute("data-prompt");
 		prompt.focus();
 	});
+const keyInput = $("fal-key");
+let keyChange = false;
+function setMode() {
+	$("mode").textContent = demo
+		? "Sample demo · no credits"
+		: "Live · fal Agent";
+}
+function showKeyStatus(state) {
+	$("api-settings").hidden = false;
+	$("disconnect-key").hidden = !state.connected;
+	$("key-badge").textContent = state.connected
+		? "Key connected"
+		: "Sample mode";
+}
+async function changeKey(action) {
+	if (busy || keyChange || lock()) {
+		$("key-status").textContent = "Finish the current image request first.";
+		return;
+	}
+	keyChange = true;
+	busy = true;
+	sync();
+	$("connect-key").disabled = true;
+	$("disconnect-key").disabled = true;
+	const payload =
+		action === "connect" ? { action, key: keyInput.value.trim() } : { action };
+	keyInput.value = "";
+	try {
+		const state = await api("settings", { body: payload });
+		clearTimeout(timer);
+		turns = [];
+		persist();
+		demo = !state.connected;
+		setMode();
+		showKeyStatus(state);
+		$("key-status").textContent = state.connected
+			? "Key connected. Try one image to check that your fal key and credit work."
+			: "Key removed. You are back in sample mode.";
+	} catch (e) {
+		$("key-status").textContent = e.message;
+	} finally {
+		keyChange = false;
+		busy = false;
+		$("connect-key").disabled = false;
+		$("disconnect-key").disabled = false;
+		render();
+	}
+}
+$("api-key-form").addEventListener("submit", (e) => {
+	e.preventDefault();
+	changeKey("connect");
+});
+$("disconnect-key").addEventListener("click", () => changeKey("disconnect"));
 try {
 	const config = await api("config");
 	demo = config.demo;
+	if (demo || location.protocol === "https:")
+		api("settings")
+			.then(showKeyStatus)
+			.catch(() => {});
 	if (config.resume) {
 		if (last()?.cmd === config.resume.cmd)
 			Object.assign(last(), config.resume, { unavailable: false, issue: null });

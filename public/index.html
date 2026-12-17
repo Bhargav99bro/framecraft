@@ -10,6 +10,25 @@
 <body>
 <header><a class="brand" href="/" aria-label="Framecraft home"><span aria-hidden="true">◩</span> Framecraft</a><span id="mode">Connecting…</span><button id="new" type="button" disabled>＋ New chat</button></header>
 <main>
+<details id="api-settings" class="api-settings" hidden>
+  <summary>Settings: use your fal API key <span id="key-badge">Sample mode</span></summary>
+  <p><strong>New here?</strong> Try a sample first, or connect your own fal key to generate real images. No setup commands needed.</p>
+  <ol>
+    <li>Open <a href="https://fal.ai/dashboard/keys" target="_blank" rel="noreferrer noopener">fal API Keys</a> and create an Agent-enabled key with credit.</li>
+    <li>Paste it below, then choose <strong>Connect key</strong>.</li>
+    <li>Describe an image, approve one run, then ask for a change in the same chat.</li>
+  </ol>
+  <form id="api-key-form" autocomplete="off">
+    <label for="fal-key">Your fal API key</label>
+    <div class="key-controls">
+      <input type="password" id="fal-key" maxlength="256" minlength="20" autocomplete="off" spellcheck="false" autocapitalize="none" required placeholder="Paste your key privately">
+      <button type="submit" id="connect-key">Connect key</button>
+      <button type="button" id="disconnect-key" hidden>Disconnect</button>
+    </div>
+    <p class="key-footnote">The key stays in this private server session for up to one hour. It is never shown again or saved in your browser. Approved runs use your fal credits. Switching modes clears this chat.</p>
+    <p id="key-status" role="status" aria-live="polite"></p>
+  </form>
+</details>
 <section id="intro">
   <div class="brief"><div class="eyebrow">IMAGE STUDIO &nbsp; / &nbsp; 01</div>
   <h1>Start with<br>a picture <em>in mind.</em></h1>

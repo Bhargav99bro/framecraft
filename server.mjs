@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { createProvider, snapshot, terminal } from "./agent.mjs";
@@ -98,7 +98,7 @@ function reviewerGate(reviewer) {
 	};
 }
 
-/** @param {{demo?:boolean,key?:string,provider?:any,reviewer?:{origin:string,user?:string,password?:string},maxRuns?:number}} options */
+/** @param {{demo?:boolean,key?:string,provider?:any,reviewer?:{origin:string,user?:string,password?:string},maxRuns?:number,reviewerKeySessions?:boolean}} options */
 export function app(options = {}) {
 	const {
 		demo = false,
@@ -106,6 +106,7 @@ export function app(options = {}) {
 		provider = createProvider({ demo, key }),
 		reviewer = undefined,
 		maxRuns = Infinity,
+		reviewerKeySessions = !!reviewer && demo,
 	} = options;
 	// Index all answer commands for replay and only the unresolved one per run.
 	const answerCommands = new Map();
@@ -114,6 +115,59 @@ export function app(options = {}) {
 	const snapshots = new Map();
 	const starts = [];
 	const gate = reviewerGate(reviewer);
+	const keySettings = !!gate && reviewerKeySessions;
+	const sessionCookie = "__Host-framecraft-review";
+	const sessionSeconds = 3600;
+	const reviewSessions = new Map();
+	let lastCleanup = 0;
+	const tokenFor = (req) =>
+		req.headers.cookie?.match(
+			/(?:^|;\s*)__Host-framecraft-review=([a-f0-9]{64})(?:;|$)/,
+		)?.[1];
+	function prune(now) {
+		if (now - lastCleanup < 30000) return;
+		for (const [token, session] of reviewSessions) {
+			if (session.expires <= now) reviewSessions.delete(token);
+		}
+		lastCleanup = now;
+	}
+	function newReviewSession(req, res, sessionKey) {
+		const now = Date.now();
+		prune(now);
+		if (reviewSessions.size >= 40)
+			throw error(
+				429,
+				"Too many reviewer sessions. Try again after one expires.",
+			);
+		const token = randomBytes(32).toString("hex");
+		const child = app({
+			demo: !sessionKey,
+			key: sessionKey,
+			reviewer,
+			maxRuns: sessionKey ? 6 : 12,
+			reviewerKeySessions: false,
+		});
+		const session = {
+			child,
+			live: !!sessionKey,
+			expires: now + sessionSeconds * 1000,
+		};
+		reviewSessions.set(token, session);
+		setTimeout(
+			() => reviewSessions.delete(token),
+			sessionSeconds * 1000,
+		).unref();
+		res.setHeader(
+			"Set-Cookie",
+			sessionCookie +
+				"=" +
+				token +
+				"; Path=/; Max-Age=" +
+				sessionSeconds +
+				"; Secure; HttpOnly; SameSite=Strict",
+		);
+		return session;
+	}
 	let totalStarts = 0;
 
 	// One shared workspace per server instance; hosted mode requires reviewer login.
@@ -252,6 +306,60 @@ export function app(options = {}) {
 					req.headers.origin !== (gate?.origin ?? "http://" + req.headers.host))
 			)
 				throw error(403, "Open requests from this app only.");
+			if (
+				keySettings &&
+				(pathname === "/api/settings" ||
+					pathname === "/api/config" ||
+					pathname.startsWith("/api/runs"))
+			) {
+				const token = tokenFor(req);
+				let session = token ? reviewSessions.get(token) : null;
+				if (session && session.expires <= Date.now()) {
+					reviewSessions.delete(token);
+					session = null;
+				}
+				if (pathname === "/api/settings") {
+					if (req.method === "GET")
+						return json(200, {
+							connected: !!session?.live,
+							expiresAt: session?.live ? session.expires : null,
+						});
+					if (req.method !== "POST") throw error(405, "Method not allowed.");
+					if (req.headers.origin !== gate.origin)
+						throw error(403, "Change settings from this page only.");
+					const body = await jsonBody(req);
+					const keyValue = typeof body.key === "string" ? body.key.trim() : "";
+					if (
+						body.action !== "disconnect" &&
+						(body.action !== "connect" ||
+							!/^[A-Za-z0-9:_-]{20,256}$/.test(keyValue))
+					) {
+						throw error(
+							400,
+							"Paste a valid fal API key. Do not include spaces or quotes.",
+						);
+					}
+					if (token) reviewSessions.delete(token);
+					session = newReviewSession(
+						req,
+						res,
+						body.action === "connect" ? keyValue : undefined,
+					);
+					return json(200, {
+						connected: session.live,
+						expiresAt: session.live ? session.expires : null,
+					});
+				}
+				if (!session && req.method === "GET" && pathname === "/api/config")
+					session = newReviewSession(req, res, undefined);
+				if (!session)
+					throw error(
+						409,
+						"This session expired. Reload the page and reconnect your key if needed.",
+					);
+				session.child.emit("request", req, res);
+				return;
+			}
 			if (req.method === "GET" && pathname === "/api/config") {
 				const current = active && snapshots.get(active);
 				const resume =
