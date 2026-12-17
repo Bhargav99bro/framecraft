@@ -134,6 +134,7 @@ export function app(options = {}) {
 	const keySettings = !!gate && reviewerKeySessions;
 	const loginSessions = new Map();
 	const loginCookie = "__Host-framecraft-login";
+	const formCookie = "__Host-framecraft-form";
 	const loginSeconds = 14400;
 	const loginAttempts = [];
 	const findLogin = (req) =>
@@ -328,6 +329,8 @@ export function app(options = {}) {
 							: reason === "wait"
 								? '<p class="login-error" role="alert">Too many attempts. Wait one minute and try again.</p>'
 								: "";
+					const nonce = randomBytes(32).toString("hex");
+					res.setHeader("Set-Cookie", cookieValue(formCookie, nonce, 600));
 					const html = await readFile(
 						new URL("./public/login.html", import.meta.url),
 						"utf8",
@@ -336,16 +339,29 @@ export function app(options = {}) {
 						"Content-Type": "text/html; charset=utf-8",
 						"Cache-Control": "no-store",
 					});
-					return res.end(html.replace("<!-- SIGN_IN_MESSAGE -->", explanation));
+					return res.end(
+						html
+							.replace("<!-- SIGN_IN_MESSAGE -->", explanation)
+							.replace("SIGN_IN_NONCE", nonce),
+					);
 				}
 				if (req.method === "POST" && pathname === "/login") {
-					if (req.headers.origin !== gate.origin)
+					const source = req.headers.origin;
+					if (
+						req.headers["sec-fetch-site"] === "cross-site" ||
+						(source && source !== "null" && source !== gate.origin)
+					)
 						throw error(403, "Sign in from this page only.");
 					const now = Date.now();
 					while (loginAttempts.length && loginAttempts[0] < now - 60000)
 						loginAttempts.shift();
 					if (loginAttempts.length >= 24) return redirect("/login?error=wait");
 					const fields = await loginBody(req);
+					const nonce = req.headers.cookie?.match(
+						/(?:^|;\s*)__Host-framecraft-form=([a-f0-9]{64})(?:;|$)/,
+					)?.[1];
+					if (!nonce || fields.get("form_nonce") !== nonce)
+						throw error(403, "Reload the sign-in page and try again.");
 					if (
 						!gate.verify(
 							fields.get("username") ?? "",
@@ -370,12 +386,17 @@ export function app(options = {}) {
 					).unref();
 					res.setHeader("Set-Cookie", [
 						cookieValue(loginCookie, token, loginSeconds),
+						cookieValue(formCookie, "", 0),
 						cookieValue(sessionCookie, "", 0),
 					]);
 					return redirect("/");
 				}
 				if (req.method === "POST" && pathname === "/logout") {
-					if (req.headers.origin !== gate.origin)
+					const source = req.headers.origin;
+					if (
+						req.headers["sec-fetch-site"] === "cross-site" ||
+						(source && source !== "null" && source !== gate.origin)
+					)
 						throw error(403, "Sign out from this page only.");
 					if (verified) {
 						loginSessions.delete(verified);

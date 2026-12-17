@@ -14,7 +14,7 @@
     <h1 id="signin-title">Sign in to Framecraft</h1>
     <p>Use the reviewer ID and password in the submission email. This is not your fal API key.</p>
     <!-- SIGN_IN_MESSAGE -->
-    <form method="post" action="/login" class="signin-form">
+    <form method="post" action="/login" class="signin-form"><input type="hidden" name="form_nonce" value="SIGN_IN_NONCE">
       <label for="reviewer-id">Reviewer ID</label>
       <input id="reviewer-id" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="48" required>
       <label for="reviewer-password">Password</label>

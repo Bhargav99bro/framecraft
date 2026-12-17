@@ -29,6 +29,7 @@ async function setup(t) {
 					method: body ? "POST" : "GET",
 					headers: {
 						Host: "review.example",
+						...(opts.formCookie ? { Cookie: opts.formCookie } : {}),
 						...(opts.noAuth
 							? {}
 							: {
@@ -54,7 +55,11 @@ async function setup(t) {
 							status: res.statusCode,
 							headers: res.headers,
 							text,
-							data: text ? JSON.parse(text) : null,
+							data:
+								text &&
+								res.headers["content-type"]?.includes("application/json")
+									? JSON.parse(text)
+									: null,
 						}),
 					);
 				},
@@ -62,9 +67,16 @@ async function setup(t) {
 			req.on("error", reject);
 			req.end(body);
 		});
+	const loginForm = await call("/login", { noAuth: true });
+	const formCookie = loginForm.headers["set-cookie"][0].split(";")[0];
 	const signed = await call("/login", {
+		formCookie,
 		noAuth: true,
-		form: new URLSearchParams({ username: user, password }).toString(),
+		form: new URLSearchParams({
+			username: user,
+			password,
+			form_nonce: formCookie.split("=")[1],
+		}).toString(),
 	});
 	assert.equal(signed.status, 303);
 	loginCookie = signed.headers["set-cookie"][0].split(";")[0];

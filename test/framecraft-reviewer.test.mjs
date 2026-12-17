@@ -55,7 +55,17 @@ test("web sign-in protects the studio and API, sets a private cookie, and signs 
 	const deniedApi = await call("/api/config");
 	assert.equal(deniedApi.status, 401);
 	assert.equal(deniedApi.headers["www-authenticate"], undefined);
-	const body = new URLSearchParams({ username: user, password }).toString();
+	const cookieForm = form.headers["set-cookie"][0].split(";")[0];
+	const nonce = form.text.match(/name="form_nonce" value="([a-f0-9]{64})"/)[1];
+	const body = new URLSearchParams({
+		username: user,
+		password,
+		form_nonce: nonce,
+	}).toString();
+	assert.equal(
+		(await call("/login", { method: "POST", origin, body })).status,
+		403,
+	);
 	const deniedCrossSite = await call("/login", {
 		method: "POST",
 		origin: "https://other.example",
@@ -65,10 +75,15 @@ test("web sign-in protects the studio and API, sets a private cookie, and signs 
 	const bad = await call("/login", {
 		method: "POST",
 		origin,
-		body: "username=reviewer&password=wrong",
+		cookie: cookieForm,
+		body: "username=reviewer&password=wrong&form_nonce=" + nonce,
 	});
 	assert.equal(bad.headers.location, "/login?error=invalid");
-	const success = await call("/login", { method: "POST", origin, body });
+	const success = await call("/login", {
+		method: "POST",
+		cookie: cookieForm,
+		body,
+	});
 	assert.equal(success.status, 303);
 	const set = success.headers["set-cookie"][0];
 	assert.match(set, /__Host-framecraft-login=/);
