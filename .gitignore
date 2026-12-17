@@ -15,3 +15,13 @@ dist/
 coverage/
 test-results/
 playwright-report/
+
+/Framecraft-Live-Test.*
+
+# Local walkthrough, review preparation, and draft assets
+/DEMO_SCRIPT.md
+/SUBMISSION_CHECKLIST.md
+/TECHNICAL_REVIEW.md
+/REVIEW.md
+/WRITEUP.md
+/docs/Framecraft-preview.png

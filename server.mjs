@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { createProvider, snapshot, terminal } from "./agent.mjs";
@@ -64,12 +65,47 @@ function validAnswer(p, a) {
 		);
 	});
 }
-/** @param {{demo?:boolean,key?:string,provider?:any}} options */
+/** @param {{origin:string,user?:string,password?:string}|undefined} reviewer */
+function reviewerGate(reviewer) {
+	if (!reviewer) return null;
+	const origin = new URL(reviewer.origin);
+	if (origin.protocol !== "https:" || origin.origin !== reviewer.origin)
+		throw new Error("PUBLIC_ORIGIN must be an HTTPS origin without a path.");
+	if (
+		!/^[A-Za-z0-9_.-]{1,48}$/.test(reviewer.user ?? "") ||
+		!reviewer.password ||
+		reviewer.password.length < 16
+	)
+		throw new Error(
+			"Set REVIEWER_USER and a unique REVIEWER_PASSWORD of at least 16 characters.",
+		);
+	const digest = (value) => createHash("sha256").update(value).digest();
+	const expected = digest(Buffer.from(reviewer.user + ":" + reviewer.password));
+	return {
+		host: origin.host,
+		origin: origin.origin,
+		allowed(header) {
+			if (
+				typeof header !== "string" ||
+				!/^Basic [A-Za-z0-9+/=]{1,1024}$/i.test(header)
+			)
+				return false;
+			return timingSafeEqual(
+				digest(Buffer.from(header.slice(6), "base64")),
+				expected,
+			);
+		},
+	};
+}
+
+/** @param {{demo?:boolean,key?:string,provider?:any,reviewer?:{origin:string,user?:string,password?:string},maxRuns?:number}} options */
 export function app(options = {}) {
 	const {
 		demo = false,
 		key,
 		provider = createProvider({ demo, key }),
+		reviewer = undefined,
+		maxRuns = Infinity,
 	} = options;
 	// Index all answer commands for replay and only the unresolved one per run.
 	const answerCommands = new Map();
@@ -77,8 +113,10 @@ export function app(options = {}) {
 	const createCommands = new Map();
 	const snapshots = new Map();
 	const starts = [];
+	const gate = reviewerGate(reviewer);
+	let totalStarts = 0;
 
-	// Single-user review build, bound to loopback by the CLI. No public deployment.
+	// One shared workspace per server instance; hosted mode requires reviewer login.
 	const owned = new Set();
 	const requests = new Map();
 	let active;
@@ -147,7 +185,11 @@ export function app(options = {}) {
 				return data;
 			})
 			.catch((err) => {
-				if ([400, 404, 409, 422].includes(err.status ?? err.statusCode)) {
+				if (
+					[400, 404, 409, 422].includes(
+						err.httpStatus ?? err.status ?? err.statusCode,
+					)
+				) {
 					record.rejected = true;
 					answers.delete(id);
 				}
@@ -173,12 +215,24 @@ export function app(options = {}) {
 			"default-src 'self'; img-src 'self' https:; media-src https:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 		);
 		try {
-			if (
+			if (gate) {
+				if (req.headers.host !== gate.host)
+					throw error(403, "Open the configured reviewer URL.");
+				res.setHeader("X-Robots-Tag", "noindex, nofollow");
+				if (!gate.allowed(req.headers.authorization)) {
+					res.setHeader(
+						"WWW-Authenticate",
+						'Basic realm="Framecraft reviewer", charset="UTF-8"',
+					);
+					return json(401, { error: "Reviewer sign-in is required." });
+				}
+			} else if (
 				!/^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(
 					req.headers.host ?? "",
 				)
-			)
+			) {
 				throw error(403, "Use the local address printed by the server.");
+			}
 			const { pathname } = new URL(req.url, "http://localhost");
 			const asset = assets.get(pathname);
 			if (req.method === "GET" && asset) {
@@ -195,7 +249,7 @@ export function app(options = {}) {
 			if (
 				req.headers["sec-fetch-site"] === "cross-site" ||
 				(req.headers.origin &&
-					req.headers.origin !== `http://${req.headers.host}`)
+					req.headers.origin !== (gate?.origin ?? "http://" + req.headers.host))
 			)
 				throw error(403, "Open requests from this app only.");
 			if (req.method === "GET" && pathname === "/api/config") {
@@ -251,16 +305,23 @@ export function app(options = {}) {
 						starts.shift();
 					if (starts.length >= 10)
 						throw error(429, "Too many new briefs. Wait a minute and retry.");
+					if (totalStarts >= maxRuns)
+						throw error(
+							429,
+							"This reviewer instance has reached its image-run limit.",
+						);
+					totalStarts++;
 					starts.push(Date.now());
 					createCommands.set(cmd, { prompt, previous });
-					const artifact = snapshots
+					const sourceImage = snapshots
 						.get(previous)
-						?.media.find((m) => m.mime.startsWith("image/"))?.artifactId;
+						?.media.find((m) => m.mime.startsWith("image/"));
 					const r = await provider.create(
 						prompt.trim(),
 						previous,
 						cmd,
-						artifact,
+						sourceImage?.artifactId,
+						sourceImage?.url,
 					);
 					owned.add(r.id);
 					active = r.id;
@@ -334,20 +395,37 @@ if (
 ) {
 	const demo = process.env.DEMO_MODE === "1";
 	const port = Number(process.env.PORT ?? 4173);
+	const origin = process.env.PUBLIC_ORIGIN;
+	const reviewer = origin
+		? {
+				origin,
+				user: process.env.REVIEWER_USER,
+				password: process.env.REVIEWER_PASSWORD,
+			}
+		: undefined;
+	const maxRuns = reviewer && !demo ? 6 : Infinity;
+	if (reviewer && !demo && process.env.ENABLE_HOSTED_LIVE !== "1")
+		throw new Error(
+			"Hosted live mode is disabled. Use DEMO_MODE=1 unless fal review access is confirmed.",
+		);
 	if (!demo && !process.env.FAL_KEY) {
 		console.error(
 			"Missing FAL_KEY. Copy .env.example to .env for demo mode, or configure an AGENT-preset key for live mode.",
 		);
 		process.exitCode = 1;
 	} else {
-		app({ demo, key: process.env.FAL_KEY }).listen(port, "127.0.0.1", () => {
-			console.log(
-				"Framecraft at http://127.0.0.1:" +
-					port +
-					" (" +
-					(demo ? "sample demo" : "live fal Agent") +
-					")",
-			);
-		});
+		app({ demo, key: process.env.FAL_KEY, reviewer, maxRuns }).listen(
+			port,
+			reviewer ? "0.0.0.0" : "127.0.0.1",
+			() => {
+				console.log(
+					"Framecraft at " +
+						(origin ?? "http://127.0.0.1:" + port) +
+						" (" +
+						(demo ? "sample demo" : "live fal Agent") +
+						")",
+				);
+			},
+		);
 	}
 }

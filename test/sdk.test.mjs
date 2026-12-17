@@ -30,8 +30,11 @@ test("installed fal SDK serializes create, retrieve, answer and artifact refinem
 			}),
 		);
 	});
-	const { createProvider, snapshot } = await import("../agent.mjs");
-	const provider = createProvider({ demo: false, key: randomUUID() });
+	const { createLiveProvider, snapshot } = await import("../agent.mjs");
+	const { createFalClient } = await import("@fal-ai/client");
+	const provider = createLiveProvider(
+		createFalClient({ credentials: randomUUID() }).agent,
+	);
 	const token = randomUUID();
 	const result = await provider.create("sun", null, token);
 	assert.equal(snapshot(result).media[0].artifactId, "art");
@@ -45,6 +48,7 @@ test("installed fal SDK serializes create, retrieve, answer and artifact refinem
 	assert.equal(calls[0].headers.get("idempotency-key"), token);
 	assert.match(calls[1].url, /responses\/resp/);
 	assert.deepEqual(calls[2].body, answer);
-	assert.equal(calls[3].body.previous_response_id, "resp");
+	assert.equal(calls[3].body.conversation, "conv");
+	assert.equal(calls[3].body.previous_response_id, undefined);
 	assert.equal(calls[3].body.input[0].content[1].artifact_id, "art");
 });

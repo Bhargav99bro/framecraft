@@ -4,12 +4,12 @@ An image-first creative chat for the GoStudio.ai Product Engineering internship.
 
 ## V1 — Image-first chat
 
-- Start with an editable example or your own description. The fal Agent selects a model.
+- Start with an editable example or your own description. The fal Agent prepares a plan for the approved FLUX Schnell model.
 - Follow the run in the thread, preview its image and open the original.
 - Answer clarifications and approvals inline. Refine a completed image with a follow-up.
 - Recover after a tab refresh while the server runs. Rehearse for free with labeled sample artwork.
 
-**Live fal generation remains unverified.** The test account exhausted its balance, and fal returned HTTP 403 on read-only Agent requests. Neither image generation nor a follow-up edit has been verified live. The local sample uses a fixed illustration. All 17 automated tests and the Chrome sample walkthrough passed without a paid generation.
+**Live flow verified locally.** The studio generated an image via the fal Agent SDK and successfully edited it in the same chat during the browser check. The sample remains a fixed illustration. All 27 automated tests passed.
 
 ## V2 — Next priorities
 
@@ -18,9 +18,7 @@ An image-first creative chat for the GoStudio.ai Product Engineering internship.
 3. Short video with cost confirmation lets creators animate an approved image with control over spend.
 4. Model selection and saved recipes help frequent users repeat a successful look.
 
-[One-page write-up](Framecraft-Product-Writeup.pdf) · [Technical review](TECHNICAL_REVIEW.md) · [Submission checklist](SUBMISSION_CHECKLIST.md) · [Four-minute demo script](DEMO_SCRIPT.md)
-
-![Framecraft sample studio showing the editable brief and Varkala illustration](docs/Framecraft-preview.png)
+[One-page product write-up](Framecraft-Product-Writeup.pdf)
 
 ## Run in PowerShell
 
@@ -55,7 +53,7 @@ If fal reports a locked account, inspect its status before rotating credentials.
 
 - Native HTML, CSS and JavaScript keep the client dependency-free. The composer sends a UUID per command. Session storage holds the tab's turns and unresolved commands. Polling every 1.5 seconds makes a reload easy to recover at the cost of extra reads.
 - Node HTTP serves an explicit list of files, checks Host and Origin, limits JSON bodies, validates pending answers and tracks one active run per local server. Ten new creation attempts per rolling minute are allowed. A retry of a known creation retrieves its original result. No provider credential is returned to the client.
-- agent.mjs uses the [documented fal SDK](https://fal.ai/docs/documentation/agent/sdk) pinned to 1.11.0-alpha.4. It translates getters, operations, pending inputs and HTTPS media into browser JSON. A completed turn contributes previous_response_id and, when present, an image [artifact reference](https://fal.ai/docs/documentation/agent/sdk/media). The agent chooses the model. The sample provider implements the same interface.
+- agent.mjs uses the [documented fal SDK](https://fal.ai/docs/documentation/agent/sdk) pinned to 1.11.0-alpha.4. It translates getters, operations, pending inputs and HTTPS media into browser JSON. The Agent prepares a single image step. The server pins FLUX Schnell and checks the plan and execution approvals. For an edit, the server reuses the previous fal-hosted image and queues one Nano Banana 2.1 edit after approval. The sample provider implements the same interface without a provider call.
 - [Questions and approvals](https://fal.ai/docs/documentation/agent/sdk/inputs) use the existing response ID. A saved answer that failed to resume can be retried with the same body and idempotency key. SDK calls have a 20-second timeout and the browser limits each fetch to 30 seconds. A lost connection can leave work running. Recheck its status before sending a fresh brief.
 
 | Local route | Purpose |
@@ -77,8 +75,16 @@ npm run preview
 
 The build runs TypeScript checkJs on application JavaScript and copies the runtime modules and four public assets to dist. Use npm run typecheck for the standalone check. Preview serves dist using the project dependencies and .env. Stop any server occupying the port first. The browser suite uses Playwright Core with installed Chrome, or set BROWSER_CHANNEL to msedge. It starts its own ephemeral sample server. No tests need a key.
 
-See [the verification matrix](SUBMISSION_CHECKLIST.md) for actual results and [the product write-up](WRITEUP.md) for scope.
+The regression suite covers the sample flow, malformed requests, approval safety, and reviewer access. No test needs a fal key.
 
 ## Limits and roadmap
 
-This is a single-user loopback application. All tabs share the server's active run. Session storage may retain prompts and signed URLs. Process memory holds run records until restart. A restart invalidates IDs, and remote media can expire. Use New chat after losing a previous run. Public hosting would require authentication, user isolation, durable storage and enforceable spending limits.
+The default local build is a single-user loopback application. All tabs share the server's active run. Session storage may retain prompts and signed URLs. Process memory holds run records until restart. A restart invalidates IDs, and remote media can expire. Use New chat after losing a previous run. The password-gated reviewer mode uses a shared workspace. A general public launch would need per-user isolation, durable storage, and firm account spending limits.
+
+## GoStudio review build
+
+V1 is image-only. New briefs use the fal Agent SDK to plan and generate one FLUX Schnell image. A follow-up reuses the previous fal image URL and queues one Nano Banana 2.1 edit after explicit approval. New image plans must expose one matching, pinned step before they can run. The application check is a second layer, not a replacement for provider-side model restrictions on the key. If the SDK cannot show the exact model before approval, do not run the job.
+
+The default server only listens on the local machine. An HTTPS reviewer deployment must sit behind a trusted TLS-terminating host that preserves the public Host header; do not expose its raw HTTP port. Set PUBLIC_ORIGIN to the exact HTTPS origin without a trailing slash. Set REVIEWER_USER and a unique REVIEWER_PASSWORD (16 characters minimum) on the host, never in Git or browser code. Submit the reviewer username and password separately from the public repository. The preview is intentionally a single shared workspace; use demo prompts only, not private assets.
+
+Use DEMO_MODE=1 for an explicitly labeled sample preview without fal credits. Hosted live mode additionally requires ENABLE_HOSTED_LIVE=1 and a valid server-side FAL_KEY with reviewer-period access. It allows six new runs per process, not an account spending limit. Keep hosted live mode off until access and limits are confirmed. A recorded live walkthrough is evidence, not a substitute for live reviewer access unless GoStudio agrees.
